@@ -1,0 +1,78 @@
+name: Black-box Public Recon (Safe)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  passive-recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Inspect public website only
+        shell: bash
+        run: |
+          set -u
+          TARGET="https://chesschouy.site.je/?i=1"
+          BASE="https://chesschouy.site.je"
+          mkdir -p report
+
+          echo "Target: $TARGET" | tee report/summary.txt
+          echo "Scope: one public page plus robots.txt and sitemap.xml; no login, upload, brute force, or exploit attempts." | tee -a report/summary.txt
+
+          echo "=== PAGE RESPONSE ===" | tee -a report/summary.txt
+          curl -sS -L --max-time 20 -D report/headers.txt -o report/page.html \
+            -w "HTTP status: %{http_code}\nContent type: %{content_type}\nResponse time: %{time_total}s\nFinal URL: %{url_effective}\n" \
+            "$TARGET" | tee -a report/summary.txt || echo "Page request failed" | tee -a report/summary.txt
+
+          for path in robots.txt sitemap.xml; do
+            echo "=== /$path ===" | tee -a report/summary.txt
+            curl -sS -L --max-time 10 -o "report/$path" -w "HTTP status: %{http_code}\n" "$BASE/$path" | tee -a report/summary.txt || true
+          done
+
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin, urlparse
+          from pathlib import Path
+
+          base = "https://chesschouy.site.je/"
+          host = urlparse(base).netloc
+          html = Path("report/page.html").read_text(errors="replace")
+
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.items = set()
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  for key in ("href", "src"):
+                      value = attrs.get(key)
+                      if value:
+                          full = urljoin(base, value)
+                          parsed = urlparse(full)
+                          if parsed.scheme in ("http", "https") and parsed.netloc == host:
+                              self.items.add(full)
+
+          parser = Links()
+          parser.feed(html)
+          lines = sorted(parser.items)
+          Path("report/public-links.txt").write_text("\n".join(lines) + ("\n" if lines else ""))
+          print(f"Same-host public links/assets found: {len(lines)}")
+          for item in lines:
+              print(item)
+          PY
+
+          echo "=== PUBLIC RESPONSE HEADERS ===" | tee -a report/summary.txt
+          cat report/headers.txt | tee -a report/summary.txt
+          echo "=== NOTE ===" | tee -a report/summary.txt
+          echo "PHP source code, server files, secrets, and database contents are not exposed by normal public HTTP responses." | tee -a report/summary.txt
+
+      - name: Save audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackbox-public-recon-report
+          path: report/
+          if-no-files-found: error
+          retention-days: 7
