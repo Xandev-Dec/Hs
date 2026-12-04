@@ -2,6 +2,10 @@ name: Black-box Public Recon (Safe)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/blackbox-recon.yml"
 
 permissions:
   contents: read
