@@ -1,0 +1,20 @@
+name: Website Checker
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check website response
+        shell: bash
+        run: |
+          URL="https://chesschouy.site.je/?i=1"
+          echo "Checking: $URL"
+          curl --location --silent --show-error \
+            --output /dev/null \
+            --write-out "HTTP status: %{http_code}\nResponse time: %{time_total}s\n" \
+            --max-time 30 "$URL"
