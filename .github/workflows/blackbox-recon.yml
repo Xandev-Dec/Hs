@@ -22,18 +22,32 @@ jobs:
           TARGET="https://chesschouy.site.je/?i=1"
           BASE="https://chesschouy.site.je"
           mkdir -p report
+          : > report/headers.txt
+          : > report/page.html
 
           echo "Target: $TARGET" | tee report/summary.txt
-          echo "Scope: one public page plus robots.txt and sitemap.xml; no login, upload, brute force, or exploit attempts." | tee -a report/summary.txt
+          echo "Scope: public page, robots.txt, and sitemap.xml only. No login, upload, brute force, or exploit attempts." | tee -a report/summary.txt
 
           echo "=== PAGE RESPONSE ===" | tee -a report/summary.txt
           curl -sS -L --max-time 20 -D report/headers.txt -o report/page.html \
             -w "HTTP status: %{http_code}\nContent type: %{content_type}\nResponse time: %{time_total}s\nFinal URL: %{url_effective}\n" \
-            "$TARGET" | tee -a report/summary.txt || echo "Page request failed" | tee -a report/summary.txt
+            "$TARGET" > report/page-metadata.txt 2> report/page-error.txt || true
+          cat report/page-metadata.txt | tee -a report/summary.txt
+          if [ -s report/page-error.txt ]; then
+            echo "Connection note:" | tee -a report/summary.txt
+            cat report/page-error.txt | tee -a report/summary.txt
+          fi
+          if [ ! -s report/page.html ]; then
+            echo "Page body was not received; link extraction will be skipped." | tee -a report/summary.txt
+          fi
 
           for path in robots.txt sitemap.xml; do
             echo "=== /$path ===" | tee -a report/summary.txt
-            curl -sS -L --max-time 10 -o "report/$path" -w "HTTP status: %{http_code}\n" "$BASE/$path" | tee -a report/summary.txt || true
+            curl -sS -L --max-time 10 -o "report/$path" -w "HTTP status: %{http_code}\n" "$BASE/$path" > "report/$path-status.txt" 2> "report/$path-error.txt" || true
+            cat "report/$path-status.txt" | tee -a report/summary.txt
+            if [ -s "report/$path-error.txt" ]; then
+              cat "report/$path-error.txt" | tee -a report/summary.txt
+            fi
           done
 
           python3 - <<'PY'
@@ -43,7 +57,8 @@ jobs:
 
           base = "https://chesschouy.site.je/"
           host = urlparse(base).netloc
-          html = Path("report/page.html").read_text(errors="replace")
+          page = Path("report/page.html")
+          html = page.read_text(errors="replace") if page.exists() else ""
 
           class Links(HTMLParser):
               def __init__(self):
@@ -71,9 +86,11 @@ jobs:
           echo "=== PUBLIC RESPONSE HEADERS ===" | tee -a report/summary.txt
           cat report/headers.txt | tee -a report/summary.txt
           echo "=== NOTE ===" | tee -a report/summary.txt
+          echo "A successful workflow means the report was generated; it does not mean the website connection succeeded." | tee -a report/summary.txt
           echo "PHP source code, server files, secrets, and database contents are not exposed by normal public HTTP responses." | tee -a report/summary.txt
 
       - name: Save audit report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: blackbox-public-recon-report
