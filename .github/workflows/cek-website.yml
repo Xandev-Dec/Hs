@@ -9,12 +9,36 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Check website response
+      - name: Check HTTP and HTTPS separately
         shell: bash
         run: |
-          URL="https://chesschouy.site.je/?i=1"
-          echo "Checking: $URL"
-          curl --location --silent --show-error \
-            --output /dev/null \
-            --write-out "HTTP status: %{http_code}\nResponse time: %{time_total}s\n" \
-            --max-time 30 "$URL"
+          BASE="chesschouy.site.je"
+
+          check_url() {
+            LABEL="$1"
+            URL="$2"
+
+            echo ""
+            echo "===== $LABEL ====="
+            echo "URL: $URL"
+
+            if RESULT=$(curl --silent --show-error \
+              --output /dev/null \
+              --write-out "HTTP status: %{http_code}\nResponse time: %{time_total}s\nRemote IP: %{remote_ip}\n" \
+              --connect-timeout 10 \
+              --max-time 25 "$URL" 2>&1); then
+              echo "$RESULT"
+              echo "Connection test: completed"
+            else
+              CODE=$?
+              echo "$RESULT"
+              echo "Connection test: failed (curl exit code $CODE)"
+            fi
+          }
+
+          check_url "HTTPS TEST" "https://$BASE/?i=1"
+          check_url "HTTP TEST" "http://$BASE/?i=1"
+
+          echo ""
+          echo "===== TEST FINISHED ====="
+          echo "Both tests are reported separately above. A status of 000 means no HTTP response was received."
